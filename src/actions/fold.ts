@@ -19,13 +19,13 @@ export function injectStyles(root: ParentNode): void {
   font-size: 12px; line-height: 1.6;
   color: #61666d;
   background: rgba(0,0,0,.04);
-  border-left: 2px solid #fb7299;
+  border-left: 3px solid #3265b1;
   border-radius: 2px;
 }
 .${CSS_PREFIX}-notice-reason { flex: 1 1 auto; min-width: 0; }
 .${CSS_PREFIX}-revoke {
   cursor: pointer; border: 0; background: transparent;
-  color: #fb7299; font-size: 12px; padding: 0 2px;
+  color: #3265b1; font-size: 12px; padding: 0 2px;
   margin-left: auto; flex: 0 0 auto;
 }
 .${CSS_PREFIX}-revoke:hover { text-decoration: underline; }
@@ -38,24 +38,24 @@ export function injectStyles(root: ParentNode): void {
 .${CSS_PREFIX}-mark {
   display: inline-block; margin-left: 6px;
   padding: 0 5px; font-size: 11px; line-height: 1.6;
-  color: #fff; background: #fb7299; border-radius: 3px;
+  color: #fff; background: #3265b1; border-radius: 3px;
   cursor: pointer; user-select: none;
 }
-.${CSS_PREFIX}-mark:hover { background: #e4628a; }
+.${CSS_PREFIX}-mark:hover { background: #28508c; }
 .${CSS_PREFIX}-recommend {
-  margin: 12px 0; padding: 12px;
-  border: 1px dashed #fb7299; border-radius: 6px;
-  background: rgba(251,114,153,.05);
+  margin: 18px 0; padding: 18px 20px;
+  border: 1px solid #cedbec; border-radius: 12px;
+  background: #f2f6fc;
 }
 .${CSS_PREFIX}-recommend-title { font-size: 13px; font-weight: 600; margin-bottom: 8px; }
-.${CSS_PREFIX}-recommend-item { display: flex; gap: 6px; margin: 6px 0; font-size: 13px; }
+.${CSS_PREFIX}-recommend-item { display: flex; flex-direction: column; gap: 4px; margin: 12px 0; padding-top: 12px; border-top: 1px solid #dfe7f2; font-size: 13px; }
 .${CSS_PREFIX}-recommend-reason { color: #61666d; font-size: 12px; }
 .${CSS_PREFIX}-recommend-empty { color: #9499a0; font-size: 12px; border-style: solid; }
 
 /* --- 自有评论区 --- */
 .${CSS_PREFIX}-comments {
-  margin: 16px 0; padding: 12px 0 0;
-  border-top: 1px solid #e3e5e7;
+  margin: 20px 0; padding: 18px 20px;
+  border: 1px solid #dce3ed; border-radius: 12px; background: #fff;
 }
 .${CSS_PREFIX}-comments-head {
   display: flex; align-items: center; gap: 10px;
@@ -71,7 +71,7 @@ export function injectStyles(root: ParentNode): void {
 }
 .${CSS_PREFIX}-comments-toggle:hover { border-color: #c9ccd0; }
 .${CSS_PREFIX}-comments-list { display: flex; flex-direction: column; }
-.${CSS_PREFIX}-comment { padding: 8px 0; border-bottom: 1px dashed #e3e5e7; }
+.${CSS_PREFIX}-comment { padding: 14px 0; border-bottom: 1px solid #edf0f4; }
 .${CSS_PREFIX}-comment-meta {
   display: flex; align-items: baseline; gap: 10px;
   font-size: 12px; color: #9499a0;
@@ -91,6 +91,17 @@ export function injectStyles(root: ParentNode): void {
 }
 .${CSS_PREFIX}-comments-more:hover:not(:disabled) { border-color: #c9ccd0; }
 .${CSS_PREFIX}-comments-more:disabled { color: #c9ccd0; cursor: default; }
+`;
+  style.textContent += `
+.ab-comments.ab-native-visible > :not(.ab-comments-head) { display: none !important; }
+.ab-comments-toggle,.ab-comments-more,.ab-revoke,.ab-like { min-height: 28px; font-family: inherit; }
+.ab-comments button:focus-visible,.ab-notice button:focus-visible,.ab-mark:focus-visible,.ab-recommend a:focus-visible { outline: 2px solid #3265b1; outline-offset: 3px; }
+.ab-recommend-item a { color: #285d9e; text-decoration: none; line-height: 1.7; font-weight: 500; }
+.ab-recommend-item a:hover { text-decoration: underline; }
+.ab-recommend-author { color: #788499; font-size: 11px; }
+.ab-recommend-reason { line-height: 1.8; }
+.ab-notice { background: #edf2f9; border-radius: 7px; color: #445a76; }
+@media (max-width: 600px) { .ab-comments { padding: 14px; } .ab-comments-head { flex-wrap: wrap; } }
 `;
   const host = doc.head ?? doc.documentElement;
   host?.appendChild(style);

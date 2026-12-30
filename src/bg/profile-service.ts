@@ -1,6 +1,6 @@
 import type { UserProfile, UserProfileInput, ContentItem } from '../shared/types';
 import type { LlmClient } from './llm/client';
-import { getProfile, saveProfile, clearProfile, getJson, setJson, getProfileOverrides } from './storage';
+import { getProfile, saveProfile, clearProfile, getJson, setJson, getProfileOverrides, withProfileWrite } from './storage';
 import { STORAGE_KEYS, WATCH_SAMPLE_SECONDS } from '../shared/constants';
 import { induceProfile } from '../profile/induce';
 import { mergeSamples } from '../profile/merge';
@@ -68,9 +68,12 @@ export class ProfileService {
     const induced = await induceProfile(llm, samples, this.now());
     // 归纳完要把用户的手动纠正叠回去——
     // 用户的显式纠正不能被自动归纳顶掉。
-    const profile = await this.withOverrides(induced);
-    await saveProfile(profile);
-    return profile;
+    return withProfileWrite(async () => {
+      // While the model runs, other tabs can record new viewing samples.
+      const profile = await this.withOverrides({ ...induced, sampleCount: (await this.getSamples()).length });
+      await saveProfile(profile);
+      return profile;
+    });
   }
 
   /**
@@ -109,9 +112,12 @@ export class ProfileService {
     if (!llm) return existing;
     // 归纳失败时保留旧画像，别用粗粒度的规则画像把它顶掉
     const induced = await induceProfile(llm, samples, this.now(), existing);
-    const profile = await this.withOverrides(induced);
-    await saveProfile(profile);
-    return profile;
+    return withProfileWrite(async () => {
+      // While the model runs, other tabs can record new viewing samples.
+      const profile = await this.withOverrides({ ...induced, sampleCount: (await this.getSamples()).length });
+      await saveProfile(profile);
+      return profile;
+    });
   }
 
   /**
@@ -135,28 +141,30 @@ export class ProfileService {
   async record(item: ContentItem, watchSeconds: number): Promise<void> {
     if (watchSeconds < WATCH_SAMPLE) return;
 
-    const samples = await this.getSamples();
-    const sample = toSample(item, watchSeconds, 'history');
-    const merged = mergeSamples([sample, ...samples], this.now());
+    await withProfileWrite(async () => {
+      const samples = await this.getSamples();
+      const sample = toSample(item, watchSeconds, 'history');
+      const merged = mergeSamples([sample, ...samples], this.now());
 
-    // 只保留最近 1000 条，避免无限增长
-    await setJson(STORAGE_KEYS.watchLog, merged.slice(0, MAX_WATCH_LOG));
+      // 只保留最近 1000 条，避免无限增长
+      await setJson(STORAGE_KEYS.watchLog, merged.slice(0, MAX_WATCH_LOG));
 
-    // 立刻更新一次画像（不等 LLM），
-    // 让「刚看完就刷新」的即时行为也能反映到画像里
-    const current = await getProfile();
-    if (!current) {
-      // 还没有画像：写一份规则画像，行为立刻可见。
-      await saveProfile(buildRuleProfile(merged, this.now()));
-      return;
-    }
-    // 已经有画像：只同步样本数。
-    // 不覆盖 interests / dislikes / stanceHints——那是 LLM 归纳出来的结果，
-    // 用粗粒度的分区计数把它顶掉等于把归纳成果扔了。
-    // 也不动 updatedAt：它决定「画像是否过期」，每次观看都刷新会让画像永远不过期。
-    if (current.sampleCount !== merged.length) {
-      await saveProfile({ ...current, sampleCount: merged.length });
-    }
+      // 立刻更新一次画像（不等 LLM），
+      // 让「刚看完就刷新」的即时行为也能反映到画像里
+      const current = await getProfile();
+      if (!current) {
+        // 还没有画像：写一份规则画像，行为立刻可见。
+        await saveProfile(await this.withOverrides(buildRuleProfile(merged, this.now())));
+        return;
+      }
+      // 已经有画像：只同步样本数。
+      // 不覆盖 interests / dislikes / stanceHints——那是 LLM 归纳出来的结果，
+      // 用粗粒度的分区计数把它顶掉等于把归纳成果扔了。
+      // 也不动 updatedAt：它决定「画像是否过期」，每次观看都刷新会让画像永远不过期。
+      if (current.sampleCount !== merged.length) {
+        await saveProfile({ ...current, sampleCount: merged.length });
+      }
+    });
   }
 
   async clear(): Promise<void> {
@@ -176,10 +184,13 @@ export class ProfileService {
       const existing = await this.getSamples();
       return existing.length;
     }
-    const current = await this.getSamples();
-    const merged = mergeSamples([...samples, ...current], this.now());
-    await setJson(STORAGE_KEYS.watchLog, merged.slice(0, MAX_WATCH_LOG));
-    return merged.length;
+    return withProfileWrite(async () => {
+      const current = await this.getSamples();
+      const merged = mergeSamples([...samples, ...current], this.now());
+      const retained = merged.slice(0, MAX_WATCH_LOG);
+      await setJson(STORAGE_KEYS.watchLog, retained);
+      return retained.length;
+    });
   }
 
   /** 已存的样本（增量观看 + 冷启动采集的结果），按 id 去重、按时间倒序。 */

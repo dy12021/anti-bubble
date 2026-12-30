@@ -1,4 +1,4 @@
-import type { ContentItem, Verdict, PageType, Mode, UserProfile, Settings, LlmConfig, ItemKind } from './types';
+import type { ContentItem, Verdict, PageType, Mode, UserProfile, Settings, SettingsPatch, LlmConfig, ItemKind } from './types';
 
 export const MSG = {
   /** content → bg：请求判定一批内容 */
@@ -43,6 +43,9 @@ export const MSG = {
   GET_COLLECT_REPORT: 'GET_COLLECT_REPORT',
   /** popup → bg：清空画像 */
   CLEAR_PROFILE: 'CLEAR_PROFILE',
+  CLEAR_USAGE_DATA: 'CLEAR_USAGE_DATA',
+  REMOVE_WHITELIST: 'REMOVE_WHITELIST',
+  CORRECT_PROFILE: 'CORRECT_PROFILE',
   /** bg → content：执行动作 */
   APPLY_VERDICT: 'APPLY_VERDICT',
   /** bg → content：推送反向推荐结果 */
@@ -89,7 +92,7 @@ export interface RevokePayload {
 }
 
 export interface SetSettingsPayload {
-  settings: Partial<Settings>;
+  settings: SettingsPatch;
 }
 
 export interface SetLlmConfigPayload {

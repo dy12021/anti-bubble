@@ -120,7 +120,7 @@ export function applyProfileFeedback(
     : [...profile.topics];
 
   // ② 把题材加进兴趣（只对视频）
-  const interests = [...profile.interests];
+  const interests = profile.interests.map((interest) => ({ ...interest }));
   let added: string | null = null;
   if (feedback.kind === 'video' && feedback.text) {
     const tag = deriveInterestTag(feedback.text);
@@ -197,7 +197,7 @@ export function applyProfileOverrides(
   const dislikes = profile.dislikes.filter((d) => !removed.has(d.trim().toLowerCase()));
   const topics = profile.topics.filter((t) => !removed.has(t.trim().toLowerCase()));
 
-  const interests = [...profile.interests];
+  const interests = profile.interests.map((interest) => ({ ...interest }));
   for (const tag of overrides.addedInterests) {
     const t = tag.trim();
     if (!t) continue;

@@ -349,7 +349,7 @@ async function main(): Promise<void> {
 
   const popupDom = await evalInPage<any>(popupId, `JSON.stringify({
     levels: Array.from(document.querySelectorAll('.seg-btn[data-level]')).map(b => b.dataset.level),
-    on: Array.from(document.querySelectorAll('.seg-btn[data-level].on')).map(b => b.dataset.level),
+    on: Array.from(document.querySelectorAll('.seg-btn[data-level][aria-checked="true"]')).map(b => b.dataset.level),
     hint: (document.getElementById('levelHint')||{}).textContent ?? '',
   })`);
   const popup = JSON.parse(String(popupDom));

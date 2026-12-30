@@ -1,6 +1,6 @@
 {
   "name": "anti-bubble",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "（反）信息茧房：B 站信息摄入干预插件",
@@ -11,7 +11,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.scripts.json",
-    "scan:secrets": "tsx scripts/scan-sensitive.ts"
+    "scan:secrets": "tsx scripts/scan-sensitive.ts",
+    "test:ui": "tsx scripts/ui-smoke.ts",
+    "verify": "tsx scripts/verify-dist.ts"
   },
   "devDependencies": {
     "@crxjs/vite-plugin": "^2.0.0-beta.21",

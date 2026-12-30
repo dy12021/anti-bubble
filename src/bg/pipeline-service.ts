@@ -5,6 +5,7 @@ import { WordlistService } from '../pipeline/wordlist-service';
 import { VerdictCache, verdictContextKey } from '../pipeline/verdict-cache';
 import { KEYWORD_LIB_VERSION } from '../pipeline/keyword';
 import { getWhitelist, getProfile } from './storage';
+import { contentKey } from '../shared/hash';
 import { ProfileService } from './profile-service';
 import type { Subject, Wordlist, PipelineContext } from '../pipeline/types';
 
@@ -41,6 +42,11 @@ export class PipelineService {
         ? await getProfile()
         : await new ProfileService(this.client).getOrRefresh();
     const whitelist = await getWhitelist();
+    const allowed = new Set(whitelist);
+    // Verdicts must be keyed by actual preference content, even when wordlist key is none.
+    // A sample count change alone does not alter the decision criteria.
+    const profileKey = profile ? contentKey(profile.updatedAt, profile.dislikes,
+      profile.interests, profile.topics, profile.stanceHints) : 'none';
 
     const pipeline = new Pipeline({
       client: this.client,
@@ -79,7 +85,7 @@ export class PipelineService {
     let contextWordlistKey: string;
     if (level === 'keyword') {
       wordlist = { patterns: [], stance: '', oppositeKeywords: [], cacheKey: 'none' };
-      contextWordlistKey = `keyword:${KEYWORD_LIB_VERSION}:${profile?.updatedAt ?? ''}`;
+      contextWordlistKey = `keyword:${KEYWORD_LIB_VERSION}:${profileKey}`;
     } else {
       try {
         wordlist = await pipeline.resolveWordlist(ctx);
@@ -88,7 +94,7 @@ export class PipelineService {
       }
       // 档位也进缓存键：coarse 与 all 的判据不同，
       // 换档后旧判定不能接着用。
-      contextWordlistKey = `${level}:${wordlist.cacheKey}`;
+      contextWordlistKey = `${level}:${wordlist.cacheKey}:${profileKey}`;
     }
     ctx.wordlist = wordlist;
 
@@ -101,6 +107,12 @@ export class PipelineService {
     const cached = new Map<string, Verdict>();
     const toJudge: ContentItem[] = [];
     for (const item of items) {
+      // Current user allowance wins over any historical verdict. Do not cache that
+      // synthetic pass either; removing the allowance must re-enable normal judging.
+      if (allowed.has(item.id)) {
+        cached.set(item.id, passVerdict(item.id));
+        continue;
+      }
       const key = verdictContextKey(item, opts.mode, contextWordlistKey);
       const hit = await this.cache.get(item.id, key);
       if (hit) {

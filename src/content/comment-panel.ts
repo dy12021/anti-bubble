@@ -1,5 +1,6 @@
 import type { ContentItem, Verdict, Settings, ItemKind } from '../shared/types';
 import type { CommentItem } from '../bili/types';
+import type { CommentCursor, CommentPage } from '../bili/comments';
 import type { VideoContext } from '../pipeline/types';
 import { videoSubject } from '../pipeline/subject';
 import { MSG } from '../shared/messages';
@@ -31,7 +32,8 @@ export interface CommentPanelOptions {
   /** 视频 aid（评论接口的 oid） */
   aid: number;
   /** 从页面上下文取评论（已走 B 站 API + 登录态） */
-  fetchComments: (oid: number, mode: 3 | 2, parent?: number) => Promise<CommentItem[]>;
+  fetchComments?: (oid: number, mode: 3 | 2, parent?: number) => Promise<CommentItem[]>;
+  fetchPage?: (oid: number, mode: 3 | 2, cursor?: CommentCursor) => Promise<CommentPage>;
   /** 向 service worker 请求判定 */
   send: (msg: unknown) => Promise<unknown>;
   /** 当前设置 */
@@ -68,7 +70,10 @@ export class CommentPanel {
   private moreBtn: HTMLButtonElement | null = null;
   private statusEl: HTMLElement | null = null;
   private countEl: HTMLElement | null = null;
-  private cursor: string | undefined;
+  private cursor: CommentCursor | undefined;
+  private rendered = new Set<string>();
+  private generation = 0;
+  private nativeDisplay = '';
   private done = false;
   private loading = false;
   /** 已判定过的评论 id，避免重复判定 */
@@ -87,7 +92,9 @@ export class CommentPanel {
   /** 把面板挂到 anchor 之后。 */
   mount(anchor: Element): void {
     if (this.container) return;
+    this.generation++; this.done = false; this.loading = false; this.cursor = undefined; this.rendered.clear(); this.judged.clear();
     const doc = this.ownerDoc();
+    this.enabled = this.opts.settings.masterEnabled;
     injectStyles(doc);
 
     const box = doc.createElement('section');
@@ -114,9 +121,10 @@ export class CommentPanel {
       const native = doc.getElementById('commentapp');
       if (native) {
         const hidden = native.style.display === 'none';
-        native.style.display = hidden ? '' : 'none';
+        native.style.display = hidden ? this.nativeDisplay : 'none';
         toggle.textContent = hidden ? '隐藏 B 站原生评论' : '显示 B 站原生评论';
-        box.style.display = hidden ? '' : 'none';
+        box.classList.toggle(`${CSS_PREFIX}-native-visible`, hidden);
+        toggle.setAttribute('aria-pressed', String(hidden));
       }
     });
     head.appendChild(toggle);
@@ -129,6 +137,8 @@ export class CommentPanel {
 
     this.statusEl = doc.createElement('div');
     this.statusEl.className = `${CSS_PREFIX}-comments-status`;
+    this.statusEl.setAttribute('role', 'status');
+    this.statusEl.setAttribute('aria-live', 'polite');
     box.appendChild(this.statusEl);
 
     this.moreBtn = doc.createElement('button');
@@ -138,17 +148,20 @@ export class CommentPanel {
     this.moreBtn.addEventListener('click', () => void this.loadMore());
     box.appendChild(this.moreBtn);
 
-    anchor.parentNode?.insertBefore(box, anchor.nextSibling);
+    anchor.parentNode?.insertBefore(box, anchor.id === 'commentapp' ? anchor : anchor.nextSibling);
     this.container = box;
 
     // 原生评论区先藏起来
     const native = doc.getElementById('commentapp');
-    if (native) native.style.display = 'none';
+    if (native) { this.nativeDisplay = native.style.display; native.style.display = 'none'; }
 
     void this.loadMore();
   }
 
   unmount(): void {
+    this.generation++;
+    const native = this.ownerDoc().getElementById('commentapp');
+    if (native) native.style.display = this.nativeDisplay;
     this.container?.remove();
     this.container = null;
   }
@@ -168,13 +181,15 @@ export class CommentPanel {
   }
 
   private ownerDoc(): Document {
-    return (this.opts.root as Document) ?? document;
+    return (this.opts.root as Document).ownerDocument ?? (this.opts.root as Document);
   }
 
   /** 加载下一页评论。对外公开，方便「加载更多」按钮与测试调用。 */
   async loadMore(): Promise<void> {
     if (this.loading || this.done) return;
     this.loading = true;
+    const generation = this.generation;
+    let end = false;
     if (this.moreBtn) {
       this.moreBtn.disabled = true;
       this.moreBtn.textContent = '加载中…';
@@ -183,10 +198,24 @@ export class CommentPanel {
 
     let items: CommentItem[] = [];
     try {
-      items = await this.opts.fetchComments(this.opts.aid, 3);
+      if (this.opts.fetchPage) {
+        const page = await this.opts.fetchPage(this.opts.aid, 3, this.cursor);
+        if (generation !== this.generation) return;
+        items = page.items; this.cursor = page.cursor; end = page.end;
+      } else {
+        items = await this.opts.fetchComments?.(this.opts.aid, 3) ?? [];
+      }
+      if (generation !== this.generation) return;
+      items = items.filter((item) => {
+        const id = String(item.rpid);
+        if (this.rendered.has(id)) return false;
+        this.rendered.add(id); return true;
+      });
     } catch {
-      this.setStatus('评论加载失败（可能需要登录 B 站，或触发了风控）', 'err');
-      this.finish();
+      if (generation !== this.generation) return;
+      this.setStatus('评论加载失败，请检查登录状态或稍后点击重试。', 'err');
+      this.loading = false;
+      if (this.moreBtn) { this.moreBtn.disabled = false; this.moreBtn.textContent = '重试加载'; }
       return;
     }
 
@@ -208,6 +237,7 @@ export class CommentPanel {
     // 批量送去判定
     void this.judge(items);
 
+    if (end) { this.finish(); return; }
     this.loading = false;
     if (this.moreBtn) {
       this.moreBtn.disabled = false;
@@ -264,6 +294,7 @@ export class CommentPanel {
   /** 把这批评论送去判定，然后按判定结果改 DOM。 */
   private async judge(items: CommentItem[]): Promise<void> {
     if (!this.enabled) return;
+    const generation = this.generation;
     const fresh = items.filter((c) => !this.judged.has(String(c.rpid)));
     if (fresh.length === 0) return;
     for (const c of fresh) this.judged.add(String(c.rpid));
@@ -325,6 +356,7 @@ export class CommentPanel {
       return;
     }
 
+    if (!this.enabled || generation !== this.generation) return;
     for (const v of verdicts) {
       const row = this.list?.querySelector(
         `[data-ab-rpid="${v.itemId}"]`,

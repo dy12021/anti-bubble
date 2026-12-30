@@ -1,21 +1,21 @@
 import { MSG, type MsgRequest, type MsgResponse, type RevokePayload } from '../shared/messages';
 import type { ContentItem, LlmConfig, Mode, SettingsPatch, UserProfileInput, CollectReport, UserProfile } from '../shared/types';
 import {
-  getSettings, saveSettings, getProfile, saveProfile, clearProfile,
+  getSettings, saveSettings, getProfile, applyStoredProfileFeedback, clearProfile,
   getLlmConfig, saveLlmConfig, getWhitelist, addToWhitelist,
   getJson, setJson, getLastError,
-  getProfileOverrides, saveProfileOverrides,
+  getProfileOverrides, clearUsageData, removeFromWhitelist,
 } from './storage';
 import { STORAGE_KEYS, DEFAULT_JUDGE_LEVEL } from '../shared/constants';
 import { createLlmClient } from './llm/client';
 import { ProfileService } from './profile-service';
 import { PipelineService } from './pipeline-service';
-import { applyProfileFeedback, recordProfileOverride } from '../profile/feedback';
 import { WordlistService } from '../pipeline/wordlist-service';
 import { judgeOpposition } from '../recommend/opposition';
 import type { SearchItem } from '../bili/types';
 import type { Subject, VideoContext } from '../pipeline/types';
 import { videoSubject } from '../pipeline/subject';
+import { validateLlm } from '../shared/llm-config';
 
 /**
  * service worker 的消息路由。
@@ -33,19 +33,21 @@ export interface BlockedEntry {
   at: string;
   /** 被屏蔽内容的一行摘要 */
   excerpt: string;
+  matchedTag?: string;
+  kind?: 'video' | 'comment';
 }
 
 const MAX_BLOCKED_LOG = 500;
 
+let logQueue: Promise<void> = Promise.resolve();
 async function appendBlockedLog(entries: BlockedEntry[]): Promise<void> {
-  if (entries.length === 0) return;
-  const log = await getJson<BlockedEntry[]>(STORAGE_KEYS.blockedLog, []);
-  await setJson(STORAGE_KEYS.blockedLog, [...entries, ...log].slice(0, MAX_BLOCKED_LOG));
-}
-
-/** 从配置里造 LLM 客户端。没配置就返回 null。 */
-function makeClient(config: LlmConfig | null) {
-  return config ? createLlmClient(config) : null;
+  if (!entries.length) return;
+  const operation = logQueue.then(async () => {
+    const log = await getJson<BlockedEntry[]>(STORAGE_KEYS.blockedLog, []);
+    await setJson(STORAGE_KEYS.blockedLog, [...entries, ...log].slice(0, MAX_BLOCKED_LOG));
+  });
+  logQueue = operation.catch(() => {});
+  await operation;
 }
 
 export async function handleMessage(req: MsgRequest): Promise<MsgResponse> {
@@ -78,6 +80,7 @@ export async function handleMessage(req: MsgRequest): Promise<MsgResponse> {
       }
 
       case MSG.REFRESH_PROFILE: {
+        if ((await getSettings()).judgeLevel === 'keyword') return { id, ok:false, error:'仅关键词模式不调用模型，请先切换判定档位。' };
         const cfg = await getLlmConfig();
         if (!cfg) return { id, ok: false, error: '尚未配置 LLM，无法归纳画像' };
         const client = createLlmClient(cfg);
@@ -105,34 +108,50 @@ export async function handleMessage(req: MsgRequest): Promise<MsgResponse> {
       }
 
       case MSG.SET_LLM_CONFIG: {
-        const cfg = (req.payload as { config?: LlmConfig })?.config;
-        if (!cfg) return { id, ok: false, error: '缺少 LLM 配置' };
-        // Key 不回显给 popup（安全），所以用户改别的字段时 Key 框是空的。
-        // 空 Key 表示「沿用已存的」，而不是「把 Key 清空」。
-        let apiKey = cfg.apiKey;
-        if (!apiKey) {
-          const prev = await getLlmConfig();
-          apiKey = prev?.apiKey ?? '';
-        }
-        if (!apiKey) {
-          return { id, ok: false, error: '请填写 API Key（留空表示沿用已保存的 Key）' };
-        }
-        await saveLlmConfig({ ...cfg, apiKey });
+        const input = (req.payload as { config?: LlmConfig })?.config;
+        if (!input) return { id, ok: false, error: '缺少 LLM 配置' };
+        const previous = await getLlmConfig();
+        const config: LlmConfig = { ...previous, ...input, apiKey: input.apiKey?.trim() || previous?.apiKey || '' };
+        config.maxTokens ??= 8192;
+        const error = validateLlm(config, false);
+        if (error) return { id, ok: false, error };
+        await saveLlmConfig(config);
         return { id, ok: true, data: { saved: true } };
       }
 
       case MSG.TEST_LLM: {
         const override = (req.payload as { config?: LlmConfig })?.config;
-        const cfg = override ?? (await getLlmConfig());
-        if (!cfg) return { id, ok: false, error: '尚未配置 LLM' };
-        const client = createLlmClient(cfg);
-        // 预算不能给太小：推理模型会先思考，思考和答案共用预算，
-        // 给小了会拿到空 content，然后报一个用户看不懂的「格式异常」。
-        const out = await client.complete('回复「ok」两个字即可。');
-        return { id, ok: true, data: { output: out } };
+        const previous = await getLlmConfig();
+        const config = override ? { ...previous, ...override, apiKey: override.apiKey?.trim() || previous?.apiKey || '' } : previous;
+        if (!config) return { id, ok: false, error: '尚未配置 LLM，请先填写 API Key。' };
+        const error = validateLlm({ ...config, maxTokens: config.maxTokens ?? 8192 }, false);
+        if (error) return { id, ok: false, error };
+        const output = await createLlmClient(config).complete('回复「ok」两个字即可。');
+        return { id, ok: true, data: { output } };
+      }
+
+      case MSG.CLEAR_USAGE_DATA:
+        await clearUsageData();
+        return { id, ok: true, data: { cleared: true } };
+
+      case MSG.REMOVE_WHITELIST: {
+        const itemId = (req.payload as { itemId?: string })?.itemId;
+        if (typeof itemId !== 'string' || !itemId) return { id, ok: false, error: '缺少 itemId' };
+        await removeFromWhitelist(itemId);
+        return { id, ok: true, data: { removed: itemId } };
+      }
+
+      case MSG.CORRECT_PROFILE: {
+        const tag = (req.payload as { removeDislike?: string })?.removeDislike;
+        if (typeof tag !== 'string' || !tag.trim() || tag.length > 100) return { id, ok: false, error: '请提供有效的画像标签' };
+        const next = await applyStoredProfileFeedback({ matchedTag: tag.trim() }, true);
+        if (!next) return { id, ok: false, error: '还没有画像可供修改' };
+        return { id, ok: true, data: next };
       }
 
       case MSG.SYNC_PROFILE_SAMPLES: {
+        const settings = await getSettings();
+        if (!settings.masterEnabled || settings.judgeLevel === 'keyword') return { id, ok:true, data:{ profile:await getProfile(),sampleCount:0,skipped:true } };
         const p = req.payload as {
           samples?: UserProfileInput[];
           report?: CollectReport;
@@ -163,6 +182,8 @@ export async function handleMessage(req: MsgRequest): Promise<MsgResponse> {
         };
 
       case MSG.GET_RECOMMENDATIONS: {
+        const currentSettings = await getSettings();
+        if (!currentSettings.masterEnabled || currentSettings.judgeLevel === 'keyword') return { id, ok:true, data:{ items:[] } };
         // 候选视频由 content script 在页面上下文搜好后传进来——
         // 后台发不了 B 站搜索请求（拿不到 cookie），只负责 LLM 立场判定。
         const p = req.payload as {
@@ -216,16 +237,8 @@ export async function handleMessage(req: MsgRequest): Promise<MsgResponse> {
             text: p.text,
             kind: p.kind,
           };
-          const cur = await getProfile();
-          if (cur) {
-            profile = applyProfileFeedback(cur, feedback);
-            await saveProfile(profile);
-          }
-          // **纠正要单独记一份**：画像每 24 小时会被自动归纳重算，
-          // 用户的显式纠正不能被顶掉（详见 ProfileOverrides 的说明）。
-          const overrides = await getProfileOverrides();
-          const next = recordProfileOverride(overrides, feedback);
-          await saveProfileOverrides(next);
+          // 读改写必须串行；否则来自多个页面的纠正会互相覆盖。
+          profile = await applyStoredProfileFeedback(feedback);
         }
 
         return {
@@ -238,10 +251,13 @@ export async function handleMessage(req: MsgRequest): Promise<MsgResponse> {
         return { id, ok: true, data: await getJson<BlockedEntry[]>(STORAGE_KEYS.blockedLog, []) };
 
       case MSG.CLEAR_BLOCKED_LOG:
+        await logQueue;
         await setJson(STORAGE_KEYS.blockedLog, []);
         return { id, ok: true, data: { cleared: true } };
 
       case MSG.RECORD_WATCH: {
+        const settings = await getSettings();
+        if (!settings.masterEnabled || settings.judgeLevel === 'keyword') return { id, ok:true, data:{ recorded:false } };
         const p = req.payload as { item?: ContentItem; watchSeconds?: number } | undefined;
         if (!p?.item) return { id, ok: false, error: '缺少 item' };
         const cfg = await getLlmConfig();
@@ -253,6 +269,8 @@ export async function handleMessage(req: MsgRequest): Promise<MsgResponse> {
       }
 
       case MSG.GET_WORDLIST: {
+        const currentSettings = await getSettings();
+        if (!currentSettings.masterEnabled || currentSettings.judgeLevel === 'keyword') return { id, ok:true, data:{ patterns:[],stance:'',oppositeKeywords:[],cacheKey:'keyword' } };
         const p = req.payload as { subject?: Subject; mode?: Mode } | undefined;
         const cfg = await getLlmConfig();
         if (!cfg) return { id, ok: false, error: '尚未配置 LLM' };
@@ -273,6 +291,7 @@ export async function handleMessage(req: MsgRequest): Promise<MsgResponse> {
         if (items.length === 0) return { id, ok: true, data: { verdicts: [] } };
 
         const settings = await getSettings();
+        if (!settings.masterEnabled) return { id, ok:true, data:{ verdicts:[] } };
         const mode = p?.mode ?? settings.mode;
         // 判定档位：全部 LLM / 关键词初筛 / 仅关键词。
         // 「仅关键词」档**不需要 LLM**——没配 Key 也能用。
@@ -321,7 +340,9 @@ export async function handleMessage(req: MsgRequest): Promise<MsgResponse> {
               reason: v.reason,
               reasonCode: v.reasonCode,
               at: new Date().toISOString(),
-              excerpt: (byId.get(v.itemId)?.text ?? '').slice(0, 80),
+              excerpt: (byId.get(v.itemId)?.text ?? '').slice(0, 160),
+              matchedTag: v.matchedTag,
+              kind: byId.get(v.itemId)?.kind,
             })),
         );
 

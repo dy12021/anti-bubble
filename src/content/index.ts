@@ -1,6 +1,7 @@
 import { createPageBridge } from './page-bridge';
 import { BiliClient } from '../bili/client';
-import { fetchVideo, fetchConclusion, fetchComments } from '../bili/api';
+import { fetchVideo, fetchConclusion } from '../bili/api';
+import { fetchCommentPage } from '../bili/comments';
 import { collectColdStart } from '../profile/collect';
 import { recallOpposite } from '../recommend/recall';
 import { CommentPanel } from './comment-panel';
@@ -260,7 +261,7 @@ const COLD_START_DELAY_MS = 5000;
 async function coldStartIfNeeded(settings: Settings | null): Promise<void> {
   if (!settings) return;
   if (!settings.collectHistory) return;
-  if (!settings.masterEnabled) return;
+  if (!settings.masterEnabled || settings.judgeLevel === 'keyword') return;
 
   const resp = (await send({ type: MSG.GET_PROFILE, id: 'cold' })) as {
     ok?: boolean; data?: { updatedAt?: string; sampleCount?: number } | null;
@@ -269,6 +270,8 @@ async function coldStartIfNeeded(settings: Settings | null): Promise<void> {
   if (profile && (profile.sampleCount ?? 0) > 0) return;
 
   await new Promise((r) => setTimeout(r, COLD_START_DELAY_MS));
+  const latest = await send({ type:MSG.GET_SETTINGS,id:'cold-check' }) as { ok?:boolean;data?:Settings };
+  if (!latest?.ok || !latest.data?.masterEnabled || !latest.data.collectHistory || latest.data.judgeLevel === 'keyword') return;
 
   try {
     const result = await collectColdStart(bili, { includeHistory: settings.collectHistory });
@@ -408,7 +411,7 @@ async function mountCommentPanel(
   const panel = new CommentPanel({
     root: document,
     aid,
-    fetchComments: (oid, mode, parent) => fetchComments(bili, oid, mode, parent),
+    fetchPage: (oid, mode, cursor) => fetchCommentPage(bili, oid, mode, cursor),
     send,
     settings,
     videoTitle: video.title,

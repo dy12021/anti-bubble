@@ -1,179 +1,37 @@
 <!doctype html>
-<html lang="zh-CN">
-  <head>
-    <meta charset="UTF-8" />
-    <title>（反）信息茧房</title>
-    <link rel="stylesheet" href="./style.css" />
-  </head>
-  <body>
-    <header class="head">
-      <h1>（反）信息茧房</h1>
-      <p class="sub">用 LLM 读懂你的偏好，主动收紧或打破信息茧房</p>
-    </header>
-
-    <!-- 模式 -->
-    <section class="block">
-      <div class="seg" role="radiogroup" aria-label="工作模式">
-        <button type="button" class="seg-btn" data-mode="cocoon" role="radio">
-          <span class="seg-title">信息茧房</span>
-          <span class="seg-desc">屏蔽你不爱看的</span>
-        </button>
-        <button type="button" class="seg-btn" data-mode="anti" role="radio">
-          <span class="seg-title">反信息茧房</span>
-          <span class="seg-desc">推给你相反观点</span>
-        </button>
-      </div>
-    </section>
-
-    <!-- 总体开关 -->
-    <section class="block">
-      <label class="switch-row">
-        <input type="checkbox" id="masterEnabled" />
-        <span class="switch-label">启用插件</span>
-      </label>
-      <label class="switch-row">
-        <input type="checkbox" id="collectHistory" />
-        <span class="switch-label">
-          拉取观看历史做冷启动画像
-          <span class="hint">读取你的观看历史、收藏夹、关注列表，只存在本机</span>
-        </span>
-      </label>
-    </section>
-
-    <!-- 干预范围 -->
-    <section class="block">
-      <h2>干预范围</h2>
-      <label class="switch-row"><input type="checkbox" data-page="search" /><span class="switch-label">搜索页</span></label>
-      <label class="switch-row"><input type="checkbox" data-page="video" /><span class="switch-label">视频页评论区</span></label>
-      <label class="switch-row"><input type="checkbox" data-page="feed" /><span class="switch-label">首页推荐流</span></label>
-
-      <label class="field">
-        <span class="field-label">
-          看多久后推荐相反观点（秒）
-          <span class="hint inline">
-            只在「反信息茧房」模式生效。一进页面就推就成了换个姿势的推荐流——
-            等你真看进去了再打断，才叫打破茧房。
-          </span>
-        </span>
-        <input type="number" id="antiTriggerSeconds" min="5" step="5" value="60" />
-      </label>
-    </section>
-
-    <!-- 判定档位 -->
-    <section class="block">
-      <h2>判定档位</h2>
-      <p class="hint block-hint">决定「哪些内容要屏蔽」怎么判。三档从准到省：</p>
-      <div class="seg" role="radiogroup" aria-label="判定档位">
-        <button type="button" class="seg-btn" data-level="all" role="radio">
-          <span class="seg-title">全部 LLM</span>
-          <span class="seg-desc">每条都判，最准</span>
-        </button>
-        <button type="button" class="seg-btn" data-level="coarse" role="radio">
-          <span class="seg-title">关键词初筛</span>
-          <span class="seg-desc">命中才判，默认</span>
-        </button>
-        <button type="button" class="seg-btn" data-level="keyword" role="radio">
-          <span class="seg-title">仅关键词</span>
-          <span class="seg-desc">零 LLM 调用</span>
-        </button>
-      </div>
-      <p class="hint" id="levelHint" style="margin-top: 8px"></p>
-    </section>
-
-    <!-- LLM 配置 -->
-    <section class="block">
-      <h2>LLM 配置</h2>
-      <p class="hint block-hint">
-        你的 Key 只保存在本机浏览器，不上传任何服务器。请求由浏览器直连你填的服务商。
-      </p>
-
-      <label class="field">
-        <span class="field-label">服务商协议</span>
-        <select id="provider">
-          <option value="openai">OpenAI 兼容（DeepSeek / MiniMax / Kimi / Qwen…）</option>
-          <option value="anthropic">Anthropic（Claude）</option>
-        </select>
-      </label>
-
-      <label class="field">
-        <span class="field-label">Base URL</span>
-        <input type="text" id="baseUrl" placeholder="https://api.minimax.cn/v1" spellcheck="false" />
-      </label>
-
-      <label class="field">
-        <span class="field-label">模型名</span>
-        <input type="text" id="model" placeholder="MiniMax-M3.1-Flash / gpt-4o-mini / claude-3-5-haiku" spellcheck="false" />
-      </label>
-
-      <label class="field">
-        <span class="field-label">API Key</span>
-        <input type="password" id="apiKey" placeholder="粘贴你的 Key" spellcheck="false" />
-        <span class="hint" id="keyState"></span>
-      </label>
-
-      <label class="field">
-        <span class="field-label">
-          最大输出 token
-          <span class="hint inline">推理模型需要给思考留空间，8192 是稳妥值</span>
-        </span>
-        <input type="number" id="maxTokens" min="256" step="256" value="8192" />
-      </label>
-
-      <label class="field">
-        <span class="field-label">
-          推理强度
-          <span class="hint inline">
-            判据抽取、立场分类这类活不需要深度思考。调低能快一个数量级（实测 4.8s vs 70s）。
-          </span>
-        </span>
-        <select id="reasoningEffort">
-          <option value="low">低（推荐，最快）</option>
-          <option value="medium">中</option>
-          <option value="high">高</option>
-          <option value="">不设置（服务商不支持时选这个）</option>
-        </select>
-      </label>
-
-      <div class="row">
-        <button type="button" class="btn btn-primary" id="saveLlm">保存配置</button>
-        <button type="button" class="btn" id="testLlm">测试连通性</button>
-      </div>
-      <p class="status" id="llmStatus"></p>
-    </section>
-
-    <!-- 最近一次失败 -->
-    <section class="block" id="errorBlock" hidden>
-      <h2>最近一次失败</h2>
-      <div class="error-box" id="errorBox"></div>
-    </section>
-
-    <!-- 画像 -->
-    <section class="block">
-      <h2>个人画像</h2>
-      <div id="profileBox" class="profile-box">读取中…</div>
-      <div id="profileOverrides" class="collect-report"></div>
-      <div id="collectReport" class="collect-report"></div>
-      <div class="row">
-        <button type="button" class="btn" id="refreshProfile">重新归纳画像</button>
-        <button type="button" class="btn btn-ghost" id="clearProfile">清空画像</button>
-      </div>
-      <p class="status" id="profileStatus"></p>
-      <p class="hint" style="margin-top: 6px">
-        画像里的「不喜欢」是归纳出来的，会错。页面上撤销屏蔽时，
-        折叠条上还有「我喜欢这类」——点了就把这个标签去掉、把题材加进兴趣。
-      </p>
-    </section>
-
-    <!-- 屏蔽记录 -->
-    <section class="block">
-      <h2>最近屏蔽 <span class="count" id="blockedCount"></span></h2>
-      <div id="blockedBox" class="blocked-box">读取中…</div>
-    </section>
-
-    <footer class="foot">
-      所有数据只存在本机 · <a href="#" id="clearAll">清除全部数据</a>
-    </footer>
-
-    <script type="module" src="./main.ts"></script>
-  </body>
-</html>
+<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>反信息茧房 · 控制台</title><link rel="stylesheet" href="./style.css"></head>
+<body>
+<header class="head"><div class="brand-mark" aria-hidden="true"><svg width="23" height="23" viewBox="0 0 24 24" fill="none"><circle cx="8.5" cy="12" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="M14 5.5a6.5 6.5 0 1 1 0 13M17 9l3 3-3 3M14 12h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div class="brand"><div class="eyebrow">ANTI BUBBLE</div><h1>（反）信息茧房</h1></div><label class="master-switch"><span id="runningState">读取中</span><input class="switch" type="checkbox" id="masterEnabled" aria-label="启用插件"></label></header>
+<nav class="tabs" role="tablist" aria-label="控制台导航"><button id="tab-overview" role="tab" data-tab="overview" aria-controls="panel-overview" aria-selected="true">概览</button><button id="tab-profile" role="tab" data-tab="profile" aria-controls="panel-profile" aria-selected="false" tabindex="-1">我的画像</button><button id="tab-records" role="tab" data-tab="records" aria-controls="panel-records" aria-selected="false" tabindex="-1">干预记录 <span id="blockedCount" class="tab-count">0</span></button><button id="tab-settings" role="tab" data-tab="settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1">设置</button></nav>
+<p class="status app-status" id="appStatus" role="status" aria-live="polite"></p>
+<main class="content">
+<section id="panel-overview" role="tabpanel" aria-labelledby="tab-overview">
+  <div class="intro"><span class="eyebrow">YOUR FEED, YOUR CHOICE</span><h2>让信息，留一点余地。</h2><p>专注你喜欢的，也给不同观点一个入口。</p><svg class="intro-art" aria-hidden="true" width="82" height="82" viewBox="0 0 82 82" fill="none"><circle cx="27" cy="41" r="26" stroke="currentColor"/><path d="M48 15a26 26 0 1 1 0 52M49 41h30M66 29l13 12-13 12" stroke="currentColor"/></svg></div>
+  <div class="setup-note" id="setupNote" hidden><div><strong id="setupTitle">连接模型，开始智能过滤</strong><p id="setupText">也可以先用无需 Key 的本地关键词模式。</p><div class="setup-actions"><button class="text-btn" data-go="settings">配置模型 →</button><button class="text-btn" id="useKeyword">先用本地关键词</button></div></div></div>
+  <section class="card mode-card"><div class="card-head"><h2>今天，怎样看世界？</h2><span class="badge badge-accent" id="modeBadge">工作模式</span></div><div class="seg mode-seg" role="radiogroup" aria-label="工作模式"><button class="seg-btn" data-mode="cocoon" role="radio" aria-checked="false"><span class="mode-symbol" aria-hidden="true">◉</span><span class="seg-title">信息茧房</span><span class="seg-desc">收起不感兴趣的内容<br>让信息流更专注</span></button><button class="seg-btn" data-mode="anti" role="radio" aria-checked="false"><span class="mode-symbol" aria-hidden="true">↗</span><span class="seg-title">反信息茧房</span><span class="seg-desc">发现有依据的相反观点<br>为视野打开一扇窗</span></button></div><p class="hint mode-note" id="modeHint"></p></section>
+  <div class="stats"><div><strong id="statBlocked">—</strong><span>记录内干预</span></div><div><strong id="statSamples">—</strong><span>画像样本</span></div><div><strong id="statAllowed">—</strong><span>手动放行</span></div></div>
+  <div class="overview-line"><span class="status-dot" id="healthDot"></span><div><strong id="healthTitle">正在读取运行状态</strong><p id="healthDetail"></p></div><button class="text-btn" data-go="settings">调整 →</button></div>
+  <section class="error-block" id="errorBlock" hidden><details><summary>最近运行遇到问题</summary><div id="errorBox"></div></details></section>
+  <p class="note overview-foot">仅在 B 站工作 · 统计来自本机保留记录</p>
+</section>
+<section id="panel-profile" role="tabpanel" aria-labelledby="tab-profile" hidden>
+  <div class="page-heading"><div><span class="eyebrow">A PORTRAIT, NOT A LABEL</span><h2>偏好，由你定义。</h2></div><button class="text-btn" id="reloadProfile">刷新</button></div>
+  <section class="card"><div class="card-head"><h2>我的兴趣与偏好</h2><span class="badge">仅本机保存</span></div><div id="profileBox">正在读取画像…</div><div class="profile-overrides" id="profileOverrides"></div><div class="row profile-actions"><button class="btn" id="refreshProfile">重新归纳画像</button><button class="btn btn-ghost" id="clearProfile">清空画像</button></div><p class="status" id="profileStatus" role="status" aria-live="polite"></p></section>
+  <section class="card" id="collectCard"><h2>画像从哪里来</h2><div id="collectReport"><p class="hint">打开已登录的 B 站页面后，可根据设置采集样本。</p></div></section>
+  <p class="note">自动归纳可能有偏差。点击「不喜欢」标签旁的 × 可以纠正，自动归纳会保留你的纠正。</p>
+</section>
+<section id="panel-records" role="tabpanel" aria-labelledby="tab-records" hidden>
+  <div class="page-heading"><div><span class="eyebrow">EVERY ACTION, EXPLAINED</span><h2>每次干预，都有理由。</h2></div><button class="text-btn" id="reloadRecords">刷新</button></div>
+  <div class="filters"><label class="sr-only" for="recordQuery">搜索内容或屏蔽原因</label><input id="recordQuery" type="search" placeholder="搜索内容或原因"><label class="sr-only" for="recordAction">筛选干预类型</label><select id="recordAction"><option value="all">全部记录</option><option value="fold">折叠</option><option value="hide">隐藏</option><option value="mark">标识</option><option value="allowed">手动放行</option></select></div>
+  <p class="note" id="recordMeta"></p><div id="blockedBox" class="blocked-box">正在读取记录…</div><button class="btn more-btn" id="moreRecords" hidden>查看更多</button><p class="status" id="recordStatus" role="status" aria-live="polite"></p><div class="list-footer"><span class="note">最多保留 500 条干预记录</span><button class="text-btn danger-text" id="clearRecords">清空记录</button></div><p class="hint">放行与取消放行将在刷新 B 站页面后生效。</p>
+</section>
+<section id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+  <div class="page-heading"><div><span class="eyebrow">A LITTLE MORE CONTROL</span><h2>按你的节奏来。</h2></div><span class="badge">自动保存偏好</span></div>
+  <section class="card"><h2>判定方式</h2><p class="hint section-hint">在语境理解、速度与调用成本之间选择。</p><div class="seg level-seg" role="radiogroup" aria-label="判定档位"><button class="seg-btn" data-level="all" role="radio" aria-checked="false"><span class="seg-title">全部 LLM</span><span class="seg-desc">逐条理解</span></button><button class="seg-btn" data-level="coarse" role="radio" aria-checked="false"><span class="seg-title">关键词初筛</span><span class="seg-desc">平衡成本</span></button><button class="seg-btn" data-level="keyword" role="radio" aria-checked="false"><span class="seg-title">仅关键词</span><span class="seg-desc">无需 Key</span></button></div><p class="hint" id="levelHint"></p><label class="field threshold-field"><span class="spread field-label"><span>最低置信阈值</span><output id="thresholdValue" for="confidenceThreshold">70%</output></span><input id="confidenceThreshold" type="range" min="0.5" max="0.95" step="0.05" value="0.7"><span class="hint">越高越谨慎，低于阈值的内容会放行。</span></label></section>
+  <section class="card"><h2>生效范围</h2><label class="switch-row"><span class="switch-label">搜索结果页</span><input class="switch" type="checkbox" data-page="search"></label><label class="switch-row"><span class="switch-label">视频页评论区</span><input class="switch" type="checkbox" data-page="video"></label><label class="switch-row"><span class="switch-label">首页推荐流</span><input class="switch" type="checkbox" data-page="feed"></label><label class="field trigger-field"><span class="field-label">看多久后推荐相反观点 <span class="note">秒</span></span><input type="number" id="antiTriggerSeconds" min="5" max="3600" step="1" value="60"><span class="hint">仅在反信息茧房模式且启用 LLM 时生效。</span></label><label class="switch-row"><span class="switch-label">采集历史做冷启动画像<span class="hint">采集观看历史、收藏、点赞和关注等数据</span></span><input class="switch" type="checkbox" id="collectHistory"></label></section>
+  <form class="card" id="llmForm" novalidate><div class="card-head"><h2>模型连接</h2><span class="badge" id="configBadge">待连接</span></div><label class="field"><span class="field-label">服务商协议</span><select id="provider"><option value="openai">OpenAI 兼容</option><option value="anthropic">Anthropic</option></select></label><label class="field"><span class="field-label">API 地址 <span class="note">Base URL</span></span><input id="baseUrl" type="text" value="https://api.minimax.cn/v1" placeholder="https://api.example.com/v1" autocomplete="off" spellcheck="false"></label><label class="field"><span class="field-label">模型名称</span><input id="model" type="text" value="MiniMax-M3.1-Flash" placeholder="服务商提供的模型 ID" autocomplete="off" spellcheck="false"></label><label class="field"><span class="field-label">API Key</span><input id="apiKey" type="password" placeholder="粘贴你的 Key" autocomplete="off" spellcheck="false"><span class="hint" id="keyState"></span></label><details class="details"><summary>高级模型设置</summary><div class="form-grid"><label class="field"><span class="field-label">最大输出 token</span><input type="number" id="maxTokens" min="256" max="1048576" step="1" value="8192"></label><label class="field"><span class="field-label">推理强度</span><select id="reasoningEffort"><option value="low">低</option><option value="medium">中</option><option value="high">高</option><option value="none">关闭推理</option><option value="">服务商默认</option></select></label></div><p class="hint">推理模型需要给思考与答案留出足够预算。</p></details><div class="row save-row"><button class="btn btn-primary" id="saveLlm" type="submit">保存配置</button><button class="btn" id="testLlm" type="button">测试连通性</button></div><p class="status" id="llmStatus" role="status" aria-live="polite"></p></form>
+  <section class="card data-card"><h2>本机数据</h2><p class="hint">清除画像、观看样本、缓存、放行名单、采集报告和干预记录。模型配置和偏好设置会保留。</p><button class="btn btn-danger" id="clearAll">清除使用数据</button><p class="status" id="dataStatus" role="status"></p></section>
+  <details class="privacy-details"><summary>隐私与数据去向</summary><p>数据保存在本机。仅关键词判定在本地完成；启用 LLM 时，评论、视频标题和必要的偏好摘要会发送给你配置的模型服务。冷启动归纳还会发送采集的样本。扩展无遥测。</p></details><p class="hint settings-footnote">偏好自动保存；模型连接需点击保存。总开关即时生效，其他策略调整请刷新已打开的 B 站页面。</p>
+</section>
+</main><footer class="foot"><span>只在 B 站，按你的选择。</span><span>让信息流有选择</span></footer><script type="module" src="./main.ts"></script>
+</body></html>

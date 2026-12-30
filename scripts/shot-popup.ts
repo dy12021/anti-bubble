@@ -152,7 +152,7 @@ async function main(): Promise<void> {
     hasApp: !!document.getElementById('app'),
     bodyLen: document.body.innerText.length,
     title: document.querySelector('h1')?.textContent ?? '',
-    modeOn: document.querySelector('.seg-btn.on .seg-title')?.textContent ?? '(无选中)',
+    modeOn: document.querySelector('.seg-btn[data-mode][aria-checked="true"] .seg-title')?.textContent ?? '(无选中)',
     hasKeyState: (document.getElementById('keyState')?.textContent ?? '').slice(0, 40),
     profileText: (document.getElementById('profileBox')?.textContent ?? '').trim().slice(0, 80),
     blockedText: (document.getElementById('blockedBox')?.textContent ?? '').trim().slice(0, 40),

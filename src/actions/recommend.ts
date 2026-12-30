@@ -1,4 +1,5 @@
 import { CSS_PREFIX, injectStyles, ownerDoc } from './fold';
+import { safeUrl } from '../ui/dom';
 
 export interface RecommendItem {
   bvid: string;
@@ -64,16 +65,19 @@ export function renderRecommendations(
     row.setAttribute('data-ab-prefix', `${CSS_PREFIX}-recommend-item`);
 
     const a = doc.createElement('a');
-    a.href = it.url || `https://www.bilibili.com/video/${it.bvid}`;
+    a.href = safeUrl(it.url) || `https://www.bilibili.com/video/${encodeURIComponent(it.bvid)}`;
     a.target = '_blank';
     a.rel = 'noreferrer noopener';
     a.textContent = it.title;
 
     const reason = doc.createElement('span');
     reason.className = `${CSS_PREFIX}-recommend-reason`;
-    reason.textContent = `（${it.reason}）`;
+    reason.textContent = it.reason;
 
     row.appendChild(a);
+    if (it.author) {
+      const author = doc.createElement('span'); author.className = `${CSS_PREFIX}-recommend-author`; author.textContent = it.author; row.appendChild(author);
+    }
     row.appendChild(reason);
     box.appendChild(row);
   }

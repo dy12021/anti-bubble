@@ -125,7 +125,7 @@ export interface LlmConfig {
    * MiniMax-M3.1-Flash-Preview 强制 adaptive thinking，传 none 会被 400 拒绝。
    * 只有确定服务商支持时才填。
    */
-  reasoningEffort?: 'none' | 'low' | 'medium' | 'high';
+  reasoningEffort?: 'none' | 'low' | 'medium' | 'high' | null;
   /**
    * 用 `max_completion_tokens` 而不是 `max_tokens`。
    * 部分 OpenAI 兼容服务商会忽略 max_tokens，要求用前者。
